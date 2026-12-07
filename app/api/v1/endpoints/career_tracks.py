@@ -1,11 +1,7 @@
-"""Public career track catalogue."""
-
 from __future__ import annotations
-
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
 from app.core.exceptions import NotFound
 from app.database.connection import get_db
 from app.models import CareerTrack

@@ -1,9 +1,5 @@
-"""Centralised, environment-driven application configuration."""
-
 from __future__ import annotations
-
 from functools import lru_cache
-
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -30,8 +26,8 @@ class Settings(BaseSettings):
     access_token_minutes: int = 30
     refresh_token_days: int = 14
 
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
-    frontend_url: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5174,http://127.0.0.1:5173"
+    frontend_url: str = "http://localhost:5174"
     # Public origin baked into emailed links; the browser must be able to reach it.
     api_public_url: str = "http://127.0.0.1:8000"
 
