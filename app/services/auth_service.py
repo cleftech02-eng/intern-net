@@ -1,18 +1,8 @@
-"""Registration, password login, Google sign-in and OTP verification.
-
-This is the single authentication service for the workplace app. Only
-registration uses the 6-digit code machinery (``app.email_codes``); login is
-email + password, or Google, and sets a session immediately.
-"""
-
 from __future__ import annotations
-
 from datetime import datetime, timedelta, timezone
-
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
 from app import account_lock
 from app.core.config import settings
 from app.core.exceptions import Conflict, Forbidden, NotFound, Unauthorized, ValidationFailed

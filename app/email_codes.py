@@ -1,14 +1,4 @@
-"""Make, email and check one-time codes, and send transactional email.
-
-Only a SHA-256 hash of a code is stored. Codes expire after ten minutes, allow
-five attempts and are single-use (BloomSpace Build Guide v2, sections 5.4/11).
-
-Transport order: SMTP (Gmail app password) -> Brevo -> development fallback.
-Credentials come only from settings/.env and are never logged.
-"""
-
 from __future__ import annotations
-
 import hashlib
 import logging
 import secrets
@@ -16,11 +6,9 @@ import smtplib
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from html import escape
-
 import httpx
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
-
 from app.core.config import settings
 from app.core.exceptions import APIError, BadRequest
 from app.models import VerificationCode
