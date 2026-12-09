@@ -12,9 +12,16 @@ import tempfile
 
 _TMP = tempfile.mkdtemp(prefix="internnet-tests-")
 os.environ.setdefault("DATABASE_URL", os.environ.get("TEST_DATABASE_URL", f"sqlite:///{_TMP}/test.db"))
+# Never let a developer's shell pick the hosted database for a test run.
+os.environ["DATABASE_PROVIDER"] = "local"
+os.environ["ALLOW_PRODUCTION_DB_IN_DEVELOPMENT"] = "false"
 os.environ["ENVIRONMENT"] = "development"
 os.environ["SIMULATION_INTERVAL_SECONDS"] = "0"
 os.environ["SEED_DEMO_DATA"] = "false"
+
+# A test run must never touch the hosted database, whatever the shell exports.
+if "supabase" in os.environ["DATABASE_URL"].lower():
+    raise RuntimeError("Refusing to run tests against the hosted database.")
 os.environ["BREVO_API_KEY"] = ""
 os.environ["SMTP_USER"] = ""
 os.environ["SMTP_PASSWORD"] = ""
@@ -25,7 +32,7 @@ os.environ["COOKIE_SECURE"] = "false"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.core.rate_limit import _hits  # noqa: E402
+from app.core.rate_limit import reset as reset_rate_limits  # noqa: E402
 from app.database.base import Base  # noqa: E402
 from app.database.connection import SessionLocal, engine  # noqa: E402
 from app.database.init_db import init_db  # noqa: E402
@@ -35,6 +42,7 @@ from app.models import (  # noqa: E402
     Invitation,
     InviteCode,
     LoginAttempt,
+    RateLimitCounter,
     ReliabilityEvent,
     TaskAttempt,
     User,
@@ -60,14 +68,14 @@ def prepared_database():
 
 @pytest.fixture()
 def client():
-    _hits.clear()
+    reset_rate_limits()
     with TestClient(app) as test_client:
         yield test_client
 
 
 @pytest.fixture(autouse=True)
 def clean_state():
-    _hits.clear()
+    reset_rate_limits()
     yield
     with SessionLocal() as db:
         for model in (
@@ -78,6 +86,7 @@ def clean_state():
             VerificationCode,
             User,
             LoginAttempt,
+            RateLimitCounter,
         ):
             db.query(model).delete()
         db.query(InviteCode).update({"uses": 0})

@@ -2,8 +2,8 @@
 from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
-from app.core.config import settings
 from app.core.rate_limit import enforce
+from app.core.session_cookie import set_session_cookie
 from app.database.connection import get_db
 from app.email_codes import issue_and_send
 from app.schemas.internship import CodeVerifyIn, EmailIn, GoogleIn, InviteSignupIn
@@ -17,18 +17,6 @@ router = APIRouter(prefix="/auth", tags=["invite authentication"])
 def _client_key(request: Request, suffix: str) -> str:
     host = request.client.host if request.client else "unknown"
     return f"{suffix}:{host}"
-
-
-def _set_session_cookie(response: Response, token: str) -> None:
-    response.set_cookie(
-        settings.session_cookie_name,
-        token,
-        httponly=True,
-        samesite="lax",
-        secure=settings.cookie_secure,
-        max_age=settings.session_days * 24 * 3600,
-        path="/",
-    )
 
 
 @router.post("/signup", status_code=201)
@@ -67,7 +55,7 @@ def verify_code(
     """Right code: the email is verified, a cycle starts and the cookie is set."""
     user = internship_service.verify_account(db, payload.email, payload.code)
     tokens = internship_service.issue_tokens(user)
-    _set_session_cookie(response, tokens["access_token"])
+    set_session_cookie(response, tokens["access_token"])
     return {
         "message": "Email verified",
         "user": UserOut.model_validate(user),

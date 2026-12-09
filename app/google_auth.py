@@ -18,6 +18,12 @@ from app.core.exceptions import APIError, BadRequest, Unauthorized
 logger = logging.getLogger("internnet.google")
 
 
+def google_subject(claims: dict) -> str | None:
+    """Google's stable account id, or None when the claims carry no subject."""
+    value = str(claims.get("sub") or "").strip()
+    return value or None
+
+
 def verify_google_token(token: str) -> dict:
     """Return Google's claims (email, name, sub) or raise 401/503."""
     try:

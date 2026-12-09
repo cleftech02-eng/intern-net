@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.core.config import settings
 from app.core.rate_limit import enforce
+from app.core.session_cookie import clear_session_cookie, set_session_cookie
 from app.database.connection import get_db
 from app.schemas.auth import (
     InvitationAcceptIn,
@@ -41,18 +42,6 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 def _client_key(request: Request, suffix: str) -> str:
     host = request.client.host if request.client else "unknown"
     return f"{suffix}:{host}"
-
-
-def _set_session_cookie(response: Response, token: str) -> None:
-    response.set_cookie(
-        settings.session_cookie_name,
-        token,
-        httponly=True,
-        samesite="lax",
-        secure=settings.cookie_secure,
-        max_age=settings.session_days * 24 * 3600,
-        path="/",
-    )
 
 
 # --------------------------------------------------------------------------- #
@@ -90,7 +79,7 @@ def verify_otp(
     """A correct, unexpired OTP verifies the email and signs the user in."""
     user = auth_service.verify_otp(db, payload.email, payload.code)
     tokens = auth_service.issue_tokens(user)
-    _set_session_cookie(response, tokens["access_token"])
+    set_session_cookie(response, tokens["access_token"])
     return {"message": "Email verified", "user": UserOut.model_validate(user), "tokens": tokens}
 
 
@@ -107,7 +96,7 @@ def login(
     enforce(_client_key(request, "login"))
     user = auth_service.authenticate(db, email=payload.email, password=payload.password)
     tokens = auth_service.issue_tokens(user)
-    _set_session_cookie(response, tokens["access_token"])
+    set_session_cookie(response, tokens["access_token"])
     return {"message": "Signed in", "user": UserOut.model_validate(user), "tokens": tokens}
 
 
@@ -122,6 +111,8 @@ def google_config() -> dict:
     return {
         "enabled": settings.google_enabled,
         "client_id": settings.google_client_id if settings.google_enabled else "",
+        # Whether POST /auth/google/test-session is available (development only).
+        "test_endpoints_enabled": settings.test_endpoints_enabled,
     }
 
 
@@ -133,7 +124,7 @@ def google_session(
     enforce(_client_key(request, "google"))
     user = auth_service.google_authenticate(db, payload.id_token)
     tokens = auth_service.issue_tokens(user)
-    _set_session_cookie(response, tokens["access_token"])
+    set_session_cookie(response, tokens["access_token"])
     return {
         "message": "Signed in with Google",
         "user": UserOut.model_validate(user),
@@ -195,7 +186,7 @@ def accept_invitation(
     """Consume the invitation, create a verified account and sign in."""
     user = invitations.accept(db, payload.token, payload.full_name, payload.password)
     tokens = auth_service.issue_tokens(user)
-    _set_session_cookie(response, tokens["access_token"])
+    set_session_cookie(response, tokens["access_token"])
     notify(
         db,
         user.id,
@@ -230,7 +221,7 @@ def refresh(payload: RefreshIn, db: Session = Depends(get_db)) -> TokenPair:
 @router.post("/logout", response_model=MessageResponse)
 def logout(response: Response) -> MessageResponse:
     """Clear the login cookie; stored bearer tokens are discarded by the client."""
-    response.delete_cookie(settings.session_cookie_name, path="/")
+    clear_session_cookie(response)
     return MessageResponse(message="Signed out. Remove the stored tokens on the client.")
 
 

@@ -19,7 +19,9 @@ _url = settings.sqlalchemy_database_url
 if settings.is_sqlite:
     engine = create_engine(
         _url,
-        connect_args={"check_same_thread": False},
+        # timeout: wait for a write lock instead of failing at once. The rate
+        # limiter and the seed step can write from more than one thread.
+        connect_args={"check_same_thread": False, "timeout": 30},
         pool_pre_ping=True,
         future=True,
     )

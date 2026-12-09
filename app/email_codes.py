@@ -114,32 +114,51 @@ def _send_via_brevo(to: str, subject: str, html: str) -> None:
         raise APIError(502, "email_unavailable", "Could not send the email. Please try again.") from exc
 
     if response.status_code >= 300:
-        logger.warning("Brevo rejected a send with status %s", response.status_code)
+        # Brevo explains a rejection in the body (unverified sender, bad key).
+        # Log the reason, never the key, so an operator can fix it from the log.
+        try:
+            body = response.json()
+            reason = str(body.get("message") or body.get("code") or "")[:300]
+        except ValueError:
+            reason = response.text[:300]
+        logger.warning("Brevo rejected a send with status %s: %s", response.status_code, reason)
         raise APIError(502, "email_unavailable", "Could not send the email. Please try again.")
 
 
 def deliver_email(to: str, subject: str, text: str, html: str) -> bool:
-    """Send an email: SMTP first, then Brevo. True when a provider accepted it."""
+    """Send an email: Brevo first, then SMTP. True when a provider accepted it.
+
+    Brevo goes first because it is an HTTPS API: it works on hosts that block
+    outbound SMTP ports, and a broken SMTP login can no longer stop an email
+    the API would have delivered. A provider is only skipped when it is not
+    configured at all.
+    """
+    attempts: list[str] = []
+
+    if settings.brevo_api_key:
+        try:
+            _send_via_brevo(to, subject, html)
+            return True
+        except APIError:
+            attempts.append("brevo")
+
     if settings.smtp_configured:
         try:
             _send_via_smtp(to, subject, text, html)
             return True
         except APIError:
-            # Broken mail settings must not block local development; the caller
-            # then hands the code back to the UI instead of emailing it.
-            if settings.environment == "production":
-                raise
-            logger.error("SMTP delivery failed in development, so no email was sent.")
-            return False
+            attempts.append("smtp")
 
-    if not settings.brevo_api_key:
-        if settings.environment == "production":
-            raise APIError(502, "email_unavailable", "Could not send the email. Please try again.")
+    if settings.environment == "production":
+        logger.error("Email delivery failed (tried: %s).", ", ".join(attempts) or "nothing configured")
+        raise APIError(502, "email_unavailable", "Could not send the email. Please try again.")
+
+    if attempts:
+        # Local development: the caller hands the code back to the UI instead.
+        logger.error("Email delivery via %s failed; no email was sent.", ", ".join(attempts))
+    else:
         logger.warning("No SMTP settings or BREVO_API_KEY: email to %s was not sent.", to)
-        return False
-
-    _send_via_brevo(to, subject, html)
-    return True
+    return False
 
 
 def _layout(heading: str, body: str, cta_label: str, url: str, footnote: str) -> str:

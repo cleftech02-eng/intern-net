@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     supabase_database_url: str = ""
     # None = decide from the host: Supabase connections always use SSL.
     database_ssl: bool | None = None
+    # Local development must never write to the hosted database by accident.
+    # Set this to true only for a deliberate look at the hosted data.
+    allow_production_db_in_development: bool = False
 
     jwt_secret: str = "dev-only-change-me"
     jwt_algorithm: str = "HS256"
@@ -27,12 +30,17 @@ class Settings(BaseSettings):
     refresh_token_days: int = 14
 
     cors_origins: str = "http://localhost:5174,http://127.0.0.1:5173"
+    # Optional regex for extra allowed browser origins, e.g. hosted previews:
+    #   CORS_ORIGIN_REGEX=^https://([a-z0-9-]+\\.)*vercel\\.app$
+    cors_origin_regex: str = ""
     frontend_url: str = "http://localhost:5174"
     # Public origin baked into emailed links; the browser must be able to reach it.
     api_public_url: str = "http://127.0.0.1:8000"
 
     simulation_interval_seconds: int = 45
-    seed_demo_data: bool = True
+    # Off by default. A demo account has a published password, so it must be an
+    # explicit local choice and it never runs in production (see below).
+    seed_demo_data: bool = False
 
     # Internship verification and integrations (BloomSpace guide, section 5.4).
     # SMTP is used when SMTP_USER/SMTP_PASSWORD are set (Gmail works out of the
@@ -52,8 +60,14 @@ class Settings(BaseSettings):
     session_cookie_name: str = "internnet_session"
     session_days: int = 7
     cookie_secure: bool = False
+    # "lax" (default), "strict" or "none". A hosted frontend on a different
+    # origin than the API needs "none", which browsers only accept with Secure.
+    session_cookie_samesite: str = "lax"
     verification_code_minutes: int = 10
     max_verification_attempts: int = 5
+    # Development-only endpoints for trying Google sign-in and email delivery
+    # without a browser client. They always answer 404 in production.
+    test_endpoints: bool = True
 
     # Login protection.
     login_max_attempts: int = 5
@@ -83,6 +97,39 @@ class Settings(BaseSettings):
     @property
     def smtp_configured(self) -> bool:
         return bool(self.smtp_user and self.smtp_password)
+
+    @property
+    def active_mail_transport(self) -> str:
+        """Brevo first: it is the only transport Render can always reach."""
+        if self.brevo_api_key:
+            return "brevo"
+        if self.smtp_configured:
+            return "smtp"
+        return "none"
+
+    @property
+    def mail_configured(self) -> bool:
+        return self.active_mail_transport != "none"
+
+    @property
+    def test_endpoints_enabled(self) -> bool:
+        """Never expose the test sign-in endpoints on a production deployment."""
+        return self.test_endpoints and self.environment.strip().lower() != "production"
+
+    @property
+    def demo_seeding_enabled(self) -> bool:
+        """Demo records are a development tool and never a production one."""
+        return self.seed_demo_data and self.environment.strip().lower() != "production"
+
+    @property
+    def cookie_samesite(self) -> str:
+        value = self.session_cookie_samesite.strip().lower()
+        return value if value in {"lax", "strict", "none"} else "lax"
+
+    @property
+    def cookie_secure_effective(self) -> bool:
+        """SameSite=None is silently dropped by browsers unless the cookie is Secure."""
+        return self.cookie_secure or self.cookie_samesite == "none"
 
     @property
     def active_database_url(self) -> str:
@@ -121,6 +168,29 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.sqlalchemy_database_url.startswith("sqlite")
+
+    @property
+    def active_database_is_hosted(self) -> bool:
+        """True when the active URL is the hosted Supabase database."""
+        if self.database_provider.strip().lower() == "supabase":
+            return True
+        url = self.active_database_url.strip().lower()
+        return "supabase.com" in url or "supabase." in url
+
+    def assert_safe_database(self) -> None:
+        """Stop a development process from creating or changing hosted data.
+
+        Production deployments are never blocked. A developer who really needs
+        to look at the hosted database must opt in explicitly.
+        """
+        if self.environment.strip().lower() == "production":
+            return
+        if self.active_database_is_hosted and not self.allow_production_db_in_development:
+            raise RuntimeError(
+                "Refusing to start: this is a development process but the database is the "
+                "hosted Supabase one. Set DATABASE_PROVIDER=local with a local DATABASE_URL, "
+                "or set ALLOW_PRODUCTION_DB_IN_DEVELOPMENT=true for a deliberate check."
+            )
 
 
 @lru_cache

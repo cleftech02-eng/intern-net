@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models import Agent, CareerTrack, Company, Opportunity, Organisation, User
+
+logger = logging.getLogger("internnet.seed")
 
 TRACKS = [
     {
@@ -475,7 +480,19 @@ def seed_reference_data(db: Session) -> None:
 
 
 def seed_demo_user(db: Session) -> None:
-    """A local demo account so the workplace is explorable immediately."""
+    """A local demo account so the workplace is explorable immediately.
+
+    Refuses to run in production or when demo data is not explicitly enabled,
+    even if a caller ignores ``init_db``. The demo password is published, so a
+    production copy of this account is a standing security hole.
+    """
+    if not settings.demo_seeding_enabled:
+        logger.info(
+            "Demo seeding skipped (SEED_DEMO_DATA=%s, environment=%s).",
+            settings.seed_demo_data,
+            settings.environment,
+        )
+        return
     if db.scalar(select(User).where(User.email == "demo@internnet.dev")):
         return
 

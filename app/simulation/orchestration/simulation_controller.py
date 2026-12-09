@@ -432,6 +432,7 @@ def run_tick(
 
     events: list[WorkplaceEvent] = []
     decisions = []
+    decision_rows: list[ManagerDecision] = []
     agent_messages: list[str] = []
 
     if allow_events:
@@ -453,17 +454,17 @@ def run_tick(
         )
         from app.models import ManagerDecision
 
-        db.add(
-            ManagerDecision(
-                programme_id=programme.id,
-                project_id=proposal.project_id,
-                rule=proposal.rule,
-                kind=proposal.kind,
-                rationale=proposal.rationale,
-                severity=proposal.severity,
-                payload=proposal.payload,
-            )
+        row = ManagerDecision(
+            programme_id=programme.id,
+            project_id=proposal.project_id,
+            rule=proposal.rule,
+            kind=proposal.kind,
+            rationale=proposal.rationale,
+            severity=proposal.severity,
+            payload=proposal.payload,
         )
+        db.add(row)
+        decision_rows.append(row)
 
     agent_messages = _apply_agent_actions(db, snapshot, programme, user, seed=rng.randint(0, 10_000))
 
@@ -474,7 +475,10 @@ def run_tick(
 
     return {
         "programme_id": programme.id,
+        # Plain dicts for the websocket broadcast and for callers that do not
+        # load the rows; decision_rows are the persisted records themselves.
         "decisions": decisions,
+        "decision_rows": decision_rows,
         "events": events,
         "agent_actions": agent_messages,
         "broadcast_at": datetime.now(timezone.utc),

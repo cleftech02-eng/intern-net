@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import account_lock
@@ -24,7 +25,7 @@ from app.core.security import (
     verify_password,
 )
 from app.email_codes import issue_and_send, require_valid_code
-from app.google_auth import verify_google_token
+from app.google_auth import google_subject, verify_google_token
 from app.models import User
 from app.rules import as_utc
 
@@ -66,32 +67,68 @@ def register(db: Session, *, full_name: str, email: str, password: str) -> tuple
 
 
 def google_authenticate(db: Session, id_token: str) -> User:
-    """Sign in or sign up with a Google ID token.
+    """Sign in or sign up with a Google ID token."""
+    return google_authenticate_with_claims(db, verify_google_token(id_token))
+
+
+def find_google_account(db: Session, email: str, claims: dict) -> User | None:
+    """Find the account these claims belong to, and refuse identity clashes.
+
+    Two rules keep one Google identity on one account:
+
+    * a Google subject that is already linked to another account is rejected;
+    * an account already linked to a different subject is rejected.
+    """
+    sub = google_subject(claims)
+    user = db.scalar(select(User).where(User.email == email))
+    if not sub:
+        return user
+
+    linked = db.scalar(select(User).where(User.google_id == sub))
+    if linked is not None and (user is None or linked.id != user.id):
+        raise Conflict("This Google account is already linked to another Intern-Net account.")
+    if user is not None and user.google_id and user.google_id != sub:
+        raise Conflict("This email is already linked to a different Google account.")
+    return user
+
+
+def google_authenticate_with_claims(db: Session, claims: dict) -> User:
+    """Sign in or sign up from Google claims that were already verified.
 
     Google has already verified the address, so the account is activated
     immediately and no second emailed code is required. Existing password
     accounts are linked to the Google subject on first use.
+
+    The test endpoint feeds synthetic claims in here, so this must stay the
+    single implementation of the Google account rules.
     """
-    claims = verify_google_token(id_token)
     email = normalize_email(str(claims["email"]))
-    user = db.scalar(select(User).where(User.email == email))
+    user = find_google_account(db, email, claims)
 
     if user is None:
-        user = User(
-            full_name=str(claims.get("name") or email.split("@")[0]).strip(),
-            email=email,
-            password_hash="",
-            email_verified=True,
-            role="candidate",
-            google_id=str(claims.get("sub") or ""),
-        )
-        db.add(user)
-        db.flush()
+        try:
+            user = User(
+                full_name=str(claims.get("name") or email.split("@")[0]).strip(),
+                email=email,
+                password_hash="",
+                email_verified=True,
+                role="candidate",
+                google_id=google_subject(claims),
+            )
+            db.add(user)
+            db.flush()
+        except IntegrityError as exc:
+            # Two requests raced on the same address or subject. The unique
+            # email/google_id index settles it; report it as a normal conflict.
+            db.rollback()
+            raise Conflict(
+                "This Google account is already linked to another Intern-Net account."
+            ) from exc
     else:
         if not user.email_verified:
             user.email_verified = True
         if not user.google_id:
-            user.google_id = str(claims.get("sub") or "")
+            user.google_id = google_subject(claims)
 
     account_lock.clear_failures(db, email)
     db.commit()

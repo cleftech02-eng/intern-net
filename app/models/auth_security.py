@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utcnow
@@ -29,6 +29,20 @@ class LoginAttempt(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+class RateLimitCounter(Base):
+    """One fixed-window request counter, shared by every process and restart.
+
+    ``window_start`` is an epoch second, so the comparison is exact on every
+    database and needs no time-zone handling.
+    """
+
+    __tablename__ = "rate_limit_counters"
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    window_start: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    hits: Mapped[int] = mapped_column(default=0, nullable=False)
 
 
 class Invitation(Base, UUIDPrimaryKeyMixin, TimestampMixin):

@@ -17,6 +17,9 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     full_name: Mapped[str] = mapped_column(String(160), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(24), default="candidate", nullable=False)
+    # Google's stable account id, set the first time the address signs in with
+    # Google. Unique so two accounts cannot claim the same Google identity.
+    google_id: Mapped[str | None] = mapped_column(String(128), unique=True, index=True)
 
     headline: Mapped[str | None] = mapped_column(String(180))
     bio: Mapped[str | None] = mapped_column(Text)

@@ -23,7 +23,7 @@ from app.core.security import (
     verify_password,
 )
 from app.email_codes import issue_and_send, require_valid_code
-from app.google_auth import verify_google_token
+from app.google_auth import google_subject, verify_google_token
 from app.models import (
     CareerTrack,
     InternshipCycle,
@@ -172,15 +172,29 @@ def sign_in(db: Session, email: str, password: str) -> User:
 
 def google_sign_in(db: Session, payload: GoogleIn) -> str | None:
     """Google proves the email, but we still email our own code before login."""
-    claims = verify_google_token(payload.id_token)
+    return google_sign_in_with_claims(
+        db, verify_google_token(payload.id_token), payload.track, payload.invite_code
+    )
+
+
+def google_sign_in_with_claims(
+    db: Session,
+    claims: dict,
+    track_slug: str | None,
+    invite_code: str | None,
+) -> str | None:
+    """The invite-code Google flow, from claims that were already verified."""
+    from app.services import auth_service  # local import keeps the modules acyclic
+
     email = str(claims["email"]).strip().lower()
 
-    user = db.scalar(select(User).where(User.email == email))
+    # Same identity rules as the password/Google session flow.
+    user = auth_service.find_google_account(db, email, claims)
     if user is None:
-        if not payload.track or not payload.invite_code:
+        if not track_slug or not invite_code:
             raise BadRequest("Choose a track and enter an invite code to sign up")
-        track = _resolve_track(db, payload.track)
-        use_invite_code(db, payload.invite_code)
+        track = _resolve_track(db, track_slug)
+        use_invite_code(db, invite_code)
         user = User(
             full_name=str(claims.get("name") or email),
             email=email,
@@ -188,11 +202,12 @@ def google_sign_in(db: Session, payload: GoogleIn) -> str | None:
             career_track_id=track.id,
             email_verified=False,
             role="candidate",
+            google_id=google_subject(claims),
         )
         db.add(user)
         db.flush()
     elif user.google_id is None:
-        user.google_id = str(claims.get("sub") or "")
+        user.google_id = google_subject(claims)
         db.flush()
 
     return issue_and_send(db, email)

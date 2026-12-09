@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.database.base import Base
 
 config = context.config
+settings.assert_safe_database()
 config.set_main_option("sqlalchemy.url", settings.sqlalchemy_database_url)
 
 if config.config_file_name is not None:

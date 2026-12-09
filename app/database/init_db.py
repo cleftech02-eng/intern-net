@@ -11,11 +11,13 @@ from app.database.seed_internship import seed_internship
 
 
 def init_db() -> None:
+    settings.assert_safe_database()
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         seed_reference_data(db)
         seed_internship(db)
-        if settings.seed_demo_data:
+        # Reference data is needed everywhere; the demo account is not.
+        if settings.demo_seeding_enabled:
             seed_demo_user(db)
 
 

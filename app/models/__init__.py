@@ -1,7 +1,7 @@
 """Import every model so SQLAlchemy metadata is complete for Alembic."""
 
 from app.models.agent import Agent, AgentMemory, ManagerDecision
-from app.models.auth_security import Invitation, LoginAttempt
+from app.models.auth_security import Invitation, LoginAttempt, RateLimitCounter
 from app.models.career_track import CareerTrack
 from app.models.internship import (
     InternshipCycle,
@@ -39,6 +39,7 @@ __all__ = [
     "InternshipTask",
     "InviteCode",
     "LoginAttempt",
+    "RateLimitCounter",
     "ReliabilityEvent",
     "TaskAttempt",
     "Tool",

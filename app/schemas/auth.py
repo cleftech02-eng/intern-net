@@ -21,6 +21,21 @@ class VerifyOtpIn(BaseModel):
     code: str = Field(min_length=6, max_length=6)
 
 
+class GoogleTestIn(BaseModel):
+    """The claims a real Google ID token carries, supplied directly for testing."""
+
+    email: EmailStr
+    full_name: str | None = Field(default=None, max_length=160)
+    sub: str | None = Field(default=None, max_length=64)
+
+
+class GoogleTestSignupIn(GoogleTestIn):
+    """Test sign-up through the invite-code Google flow."""
+
+    track: str = Field(min_length=2, max_length=60)
+    invite_code: str = Field(min_length=3, max_length=32)
+
+
 class InvitationIn(BaseModel):
     email: EmailStr
     role: Literal["candidate", "admin"] = "candidate"

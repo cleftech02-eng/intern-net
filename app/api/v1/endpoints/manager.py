@@ -123,7 +123,9 @@ async def tick(
     await bus.publish(programme.id, payload)
     return {
         "programme_id": programme.id,
-        "decisions": result["decisions"],
+        # The stored rows, not the rule dicts: TickResultOut needs id, payload,
+        # status and created_at, which only the database record has.
+        "decisions": result["decision_rows"],
         "events": result["events"],
         "agent_actions": result["agent_actions"],
         "broadcast_at": result["broadcast_at"],
